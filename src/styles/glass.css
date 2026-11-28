@@ -109,6 +109,11 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border-radius
   .grab { display: none; }
   .leaving .sheet { animation-name: modal-out; }
 }
+/* PC: one comfortable popup width. The height follows the content and never exceeds the window, so nothing looks
+   stretched or empty. Phones keep the bottom sheet. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .sheet { width: min(720px, 100%); max-height: min(88dvh, 880px); }
+}
 @keyframes modal-in { from { opacity: 0; transform: translateY(18px) scale(0.97); } }
 @keyframes modal-out { to { opacity: 0; transform: translateY(12px) scale(0.98); } }
 
@@ -120,3 +125,16 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border-radius
 .toast svg { color: var(--ok); flex: none; }
 
 @media (min-width: 960px) { .toast { bottom: 32px; } }
+
+/* ---------- scrollbars: slim, translucent, matching the glass look ---------- */
+.sheet, .side-nav, .entries, .empty-wrap, html { scrollbar-gutter: auto; }
+.sheet::-webkit-scrollbar, html::-webkit-scrollbar, .side-nav::-webkit-scrollbar, .entries::-webkit-scrollbar { width: 10px; height: 10px; }
+.sheet::-webkit-scrollbar-track, html::-webkit-scrollbar-track, .side-nav::-webkit-scrollbar-track, .entries::-webkit-scrollbar-track { background: transparent; margin: 22px 0; }
+.sheet::-webkit-scrollbar-thumb, html::-webkit-scrollbar-thumb, .side-nav::-webkit-scrollbar-thumb, .entries::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.28); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; min-height: 40px; }
+.sheet::-webkit-scrollbar-thumb:hover, html::-webkit-scrollbar-thumb:hover, .side-nav::-webkit-scrollbar-thumb:hover, .entries::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / 0.5); background-clip: padding-box; }
+.sheet::-webkit-scrollbar-button, html::-webkit-scrollbar-button, .side-nav::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.sheet::-webkit-scrollbar-corner, html::-webkit-scrollbar-corner { background: transparent; }
+@supports (-moz-appearance: none) {
+  .sheet, html { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.35) transparent; }
+}

@@ -310,9 +310,30 @@ export function startApp(api = new Api()) {
   // First sync attempt shortly after start-up: flushes anything queued during a previous offline session.
   setTimeout(() => { if (vault.pendingOutboxCount > 0) runBackgroundSync(); }, 4000);
 
+  // "Where you're logged in": register this browser, keep "last active" fresh and sign out when another device logged it out.
+  let deviceChecking = false;
+  const runDeviceCheck = async (force = false) => {
+    if (deviceChecking || !vault.accountSignedIn || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+    deviceChecking = true;
+    try {
+      if ((await vault.checkThisDevice({ force })) === "revoked") {
+        runScreenCleanup();
+        closeAllSheets();
+        ctx.go("login", { notice: vault.lastSessionNotice || "This device was logged out from another device.", replaceHistory: true });
+      }
+    } catch { /* never block the app */ } finally { deviceChecking = false; }
+  };
+  const deviceTimer = setInterval(() => runDeviceCheck(), 60_000);
+  deviceTimer?.unref?.();
+  setTimeout(() => runDeviceCheck(true), 2500);
+  const onVisible = () => { if (document.visibilityState === "visible") runDeviceCheck(); };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("online", onVisible);
+
   const stopAutoLock = startAutoLock(ctx);
   const unsubAuth = vault.onAuthStateChanged((acct) => {
     const currentScreen = document.body?.dataset?.screen;
+    if (acct) setTimeout(() => runDeviceCheck(true), 800);
     if (!acct && (currentScreen === "passkey" || (currentScreen === "vault" && !vault.unlocked))) {
       ctx.go("login", { notice: vault.lastSessionNotice || undefined, replaceHistory: true });
     }
@@ -321,6 +342,9 @@ export function startApp(api = new Api()) {
   activeCleanup = () => {
     runScreenCleanup();
     clearInterval(bgSyncTimer);
+    clearInterval(deviceTimer);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("online", onVisible);
     stopNetStatus?.();
     stopInstallBanner?.();
     if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {

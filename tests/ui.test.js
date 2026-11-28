@@ -106,7 +106,7 @@ describe("UI smoke test (jsdom + 2-Layer Authentication & Vault)", () => {
 });
 
 describe("theme", () => {
-  it("has one theme: tab icon uses the logo colours, and the glass slider is clamped and applied", async () => {
+  it("has one theme: tab icon uses the logo colours, and glass is fixed at full", async () => {
     const { applyTheme, applyAppearance, normalizeGlass, getSettings } = await import("../src/ui/settings.js");
     applyTheme(); applyTheme();
     const icon = decodeURIComponent(document.querySelector('link[rel="icon"]').href.split(",")[1]);
@@ -115,11 +115,10 @@ describe("theme", () => {
     expect(document.querySelectorAll('link[rel="icon"]').length).toBe(1);
     expect(document.documentElement.dataset.theme).toBe("keyvex");
     expect(normalizeGlass(250)).toBe(100);
-    expect(normalizeGlass(-5)).toBe(0);
-    applyAppearance({ glass: 80 });
-    expect(document.documentElement.dataset.glass).toBe("on");
+    expect(normalizeGlass(-5)).toBe(100);
     applyAppearance({ glass: 0 });
-    expect(document.documentElement.dataset.glass).toBe("off");
+    expect(document.documentElement.dataset.glass).toBe("on");
+    expect(getSettings().glass).toBe(100);
     expect(getSettings().theme).toBeUndefined();
   });
 });

@@ -45,7 +45,7 @@ export function createApp({
   if (production && (!Number.isInteger(trustProxy) || trustProxy === 0)) {
     log("warn", {
       code: "TRUST_PROXY_ZERO_IN_PRODUCTION",
-      message: "WARNING: TRUST_PROXY is 0 in production. Behind Render/Netlify, set TRUST_PROXY=1 so rate limiting uses client IPs instead of the shared proxy IP."
+      message: "WARNING: TRUST_PROXY is 0 in production. Behind Render/Netlify/Cloudflare, set TRUST_PROXY=1 so rate limiting uses client IPs instead of the shared proxy IP."
     });
   }
 

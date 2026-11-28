@@ -41,7 +41,10 @@ const PATHS = {
   sparkle: `<path fill="currentColor" d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/>`,
   alert: `<g ${S}><path d="M12 4 3 19.5h18z"/><path d="M12 10v4.5M12 17.2v.1"/></g>`,
   clock: `<g ${S}><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></g>`,
-  info: `<g ${S}><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></g>`
+  info: `<g ${S}><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></g>`,
+  phone: `<g ${S}><rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.5h3"/></g>`,
+  tablet: `<g ${S}><rect x="4" y="3" width="16" height="18" rx="2.8"/><path d="M10.5 18h3"/></g>`,
+  desktop: `<g ${S}><rect x="2.5" y="4" width="19" height="12.5" rx="2.4"/><path d="M8.5 20.5h7M12 16.5v4"/></g>`
 };
 
 export const icon = (name, size = 20) => svg(PATHS[name] || "", { size });

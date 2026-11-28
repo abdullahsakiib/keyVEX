@@ -1,4 +1,4 @@
-# KeyVEX — Offline-first & Netlify deployment
+# KeyVEX — Offline-first & Cloudflare deployment
 
 ## How it works
 - **First sign-in / sign-up** (and Google login) are online. After that the vault opens with **no network**: the app shell is cached by the service worker, the account session + encrypted vault live in IndexedDB, and the PIN unlocks it locally.
@@ -11,11 +11,11 @@
 ## iPhone
 Open the site in Safari → Share → **Add to Home Screen**, then sign in once *inside* the Home Screen app (it has its own storage). Installed apps are exempt from Safari's 7-day storage clean-up; the app also asks the browser for persistent storage.
 
-## Netlify
-1. Build command: `node scripts/build.mjs`  ·  Publish directory: `dist`  ·  Node version: `22` (`netlify.toml` already has all of this, including the SPA fallback and security headers).
-2. Set the `VITE_FIREBASE_*` and `VITE_GOOGLE_CLIENT_ID` variables in **Site settings → Environment variables** (they are baked in at build time).
-3. Firebase Console → Authentication → Settings → **Authorized domains**: add your Netlify domain (e.g. `keyvex.netlify.app`) / custom domain. Google Cloud Console → OAuth client → add the same origin to **Authorized JavaScript origins**.
-4. `netlify.toml` (and `public/_headers`) supplies CSP/HSTS and no-cache for `index.html`, `sw.js`, `manifest.webmanifest`; `/assets/*` is immutable.
+## Cloudflare (Workers Static Assets)
+1. Build command: `npm run build`  ·  Deploy command: `npx wrangler deploy` (`wrangler.jsonc` already points to `./dist`, SPA fallback on).
+2. Set the `VITE_FIREBASE_*` and `VITE_GOOGLE_CLIENT_ID` variables in **Settings → Variables and Secrets → Build** (they are baked in at build time).
+3. Firebase Console → Authentication → Settings → **Authorized domains**: add your `*.workers.dev` / custom domain. Google Cloud Console → OAuth client → add the same origin to **Authorized JavaScript origins**.
+4. `public/_headers` supplies CSP/HSTS and no-cache for `index.html`, `sw.js`, `manifest.webmanifest`; `/assets/*` is immutable.
 5. After each deploy the service worker (versioned per build) updates itself and shows "New version — Reload".
 
 ## Install (Add to Home Screen)
@@ -24,6 +24,6 @@ Open the site in Safari → Share → **Add to Home Screen**, then sign in once 
 
 ## Firebase Console checklist (login, Google sign-in, e-mails)
 1. Authentication → Sign-in method: enable **Email/Password** and **Google**.
-2. Authentication → Settings → **Authorized domains**: add the exact Netlify domain (e.g. `keyvex.netlify.app`) / custom domain.
+2. Authentication → Settings → **Authorized domains**: add the exact `*.workers.dev` / custom domain.
 3. Google Cloud → OAuth client → **Authorized JavaScript origins**: add the same origin.
 4. Password-reset and verification e-mails are sent by Firebase. Check Authentication → Templates (sender, spam folder). The reset e-mail returns to `/?passwordReset=1`.

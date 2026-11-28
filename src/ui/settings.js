@@ -2,44 +2,31 @@ import { logoSvg, themeBg } from "./logo.js";
 
 /** Non-sensitive UI preferences (never secrets). */
 const KEY = "keyvex.settings";
-/** The glass level also lives under its own key, so no other settings write, reset or corrupt blob can ever change it. */
-export const GLASS_KEY = "keyvex.glass";
-/** One theme only (sky-to-navy glass, colours fixed). The glass slider is the only appearance control. */
-export const DEFAULT_GLASS = 60;
-const DEFAULTS = { autoLockMin: 5, lockOnHide: false, glass: DEFAULT_GLASS, sort: "recent", view: "grid" };
+/** One theme, one fixed glass level: full glass (100). There is no slider; nothing can change this value. */
+export const GLASS = 100;
+const DEFAULTS = { autoLockMin: 5, lockOnHide: false, glass: GLASS, sort: "recent", view: "grid" };
 
-const clamp = (v, def) => { const n = Number(v); return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : def; };
-/** Glass strength 0 (solid, flat) … 100 (clear, frosted). Drives --gl, which scales blur, transparency, rim light and shadow everywhere. */
-export const normalizeGlass = (g) => clamp(g, DEFAULT_GLASS);
+/** Always full glass, whatever was stored before (older versions had a Solid ↔ Clear slider). */
+export const normalizeGlass = () => GLASS;
 
 export function getSettings() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { /* corrupt / blocked */ }
   delete saved.theme; delete saved.tone; // retired dark / light picker and tone slider
-  let own = null;
-  try { own = localStorage.getItem(GLASS_KEY); } catch { /* storage blocked */ }
-  return { ...DEFAULTS, ...saved, glass: normalizeGlass(own ?? saved.glass ?? DEFAULTS.glass) };
+  return { ...DEFAULTS, ...saved, glass: GLASS };
 }
 export function setSetting(name, value) {
-  try {
-    if (name === "glass") localStorage.setItem(GLASS_KEY, String(normalizeGlass(value)));
-    localStorage.setItem(KEY, JSON.stringify({ ...getSettings(), [name]: value }));
-  } catch { /* storage blocked */ }
+  if (name === "glass") return; // fixed
+  try { localStorage.setItem(KEY, JSON.stringify({ ...getSettings(), [name]: value, glass: GLASS })); } catch { /* storage blocked */ }
 }
 
-export function applyGlass(v = getSettings().glass) {
-  const g = normalizeGlass(v);
+/** Drives --gl (0…1) which scales blur, transparency, rim light and shadow everywhere. */
+export function applyGlass() {
   const root = document.documentElement;
-  root.style.setProperty("--gl", String(g / 100));
-  root.dataset.glass = g === 0 ? "off" : "on";
+  root.style.setProperty("--gl", "1");
+  root.dataset.glass = "on";
 }
-export function applyAppearance(s = getSettings()) { applyGlass(s.glass); }
-/** Only the user's own slider (or an explicit call to this) may change the glass level; nothing else resets it. */
-export function resetAppearance() {
-  setSetting("glass", DEFAULT_GLASS);
-  applyAppearance({ glass: DEFAULT_GLASS });
-  return { glass: DEFAULT_GLASS };
-}
+export function applyAppearance() { applyGlass(); }
 
 export { logoSvg };
 

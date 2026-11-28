@@ -133,7 +133,7 @@ export function verifyDistAssetsExist(distDir = join(root, "dist")) {
 
 /**
  * Offline support: stamps `dist/sw.js` with every hashed asset (JS, CSS, fonts) so the whole app shell is cached at
- * install time.
+ * install time, and writes `dist/.assetsignore` so build-only files are not uploaded to Cloudflare.
  */
 export function finalizeServiceWorker(distDir = join(root, "dist")) {
   const swPath = join(distDir, "sw.js");
@@ -151,6 +151,7 @@ export function finalizeServiceWorker(distDir = join(root, "dist")) {
   }
   sw = sw.replace("__KEYVEX_PRECACHE__", JSON.stringify(urls)).replaceAll("__KEYVEX_BUILD__", buildId);
   writeFileSync(swPath, sw);
+  writeFileSync(join(distDir, ".assetsignore"), ".vite\n.assetsignore\n");
   return { buildId, precached: urls.length };
 }
 

@@ -91,11 +91,16 @@ import {
   firestorePutTombstone,
   firestoreDeleteTombstone,
   firestoreDeleteVault,
+  firestoreGetDevice,
+  firestorePatchDevice,
+  firestoreListDevices,
+  firestoreDeleteDevice,
   onFirebaseAuthStateChanged,
   emitFirebaseAuthState,
   closeActiveGooglePopup,
   unloadGoogleIdentityServices
 } from "./firebase.js";
+import { getDeviceId, getDeviceSince, describeDevice } from "./device.js";
 
 export const FORMAT = SEALED_FORMAT;
 export const MASTER_MAX_FAILS = 5;
@@ -4246,6 +4251,112 @@ export class Vault {
     };
   }
 
+  /* ==========================================================================
+   * Signed-in devices ("Where you're logged in")
+   * Every browser keeps a small record in `users/{uid}/devices/{id}` (label + times, no vault data).
+   * Logging a device out sets `revoked`; that device signs itself out the next time it is online.
+   * ========================================================================== */
+
+  #deviceCloudReady() {
+    return Boolean(this.#canSyncToCloud() && !Vault.#isOffline());
+  }
+
+  /**
+   * Heartbeat for this browser: registers it, refreshes "last active" (at most every 5 min) and signs this browser out
+   * if another device logged it out. Safe to call often. Returns "ok" | "revoked" | "skipped".
+   */
+  async checkThisDevice({ force = false } = {}) {
+    if (!this.#deviceCloudReady()) return "skipped";
+    const id = getDeviceId();
+    try {
+      await this.#ensureValidFirebaseToken();
+      const uid = this.#account?.uid;
+      const idToken = this.#account?.idToken;
+      if (!uid || !idToken) return "skipped";
+      const existing = await firestoreGetDevice(uid, idToken, id);
+      if (existing?.revoked) {
+        await firestorePatchDevice(uid, idToken, id, { signedOutAt: Date.now() }).catch(() => {});
+        this.lastSessionNotice = "This device was logged out from another device. Please sign in again.";
+        await this.signOutAccount();
+        return "revoked";
+      }
+      const now = Date.now();
+      if (!force && existing && now - (existing.lastActiveAt || 0) < 5 * 60_000) return "ok";
+      const { label, kind } = describeDevice();
+      await firestorePatchDevice(uid, idToken, id, {
+        label, kind,
+        createdAt: existing?.createdAt || getDeviceSince(),
+        lastActiveAt: now,
+        revoked: false
+      });
+      return "ok";
+    } catch (err) {
+      if (err?.code === "SESSION_EXPIRED" || err?.code === "USER_DISABLED") throw err;
+      return "skipped"; // offline / rules not deployed yet: the list is a convenience, never block the app
+    }
+  }
+
+  /** Devices signed in to this account, newest activity first. */
+  async listDevices() {
+    this.#need();
+    const currentId = getDeviceId();
+    const { label, kind } = describeDevice();
+    const me = { id: currentId, label, kind, createdAt: getDeviceSince(), lastActiveAt: Date.now(), revoked: false, revokedAt: 0, signedOutAt: 0, current: true };
+    if (!this.#deviceCloudReady()) return { devices: [me], currentId, cloud: false };
+    await this.#ensureValidFirebaseToken();
+    await this.checkThisDevice({ force: true });
+    let rows;
+    try {
+      rows = await firestoreListDevices(this.#account.uid, this.#account.idToken);
+    } catch (err) {
+      // Security rules for the device list are not published yet (or the network failed): still show this device.
+      if (err?.code === "PERMISSION_DENIED" || err?.code === "NETWORK" || err?.code === "FIRESTORE_ERROR") {
+        return { devices: [me], currentId, cloud: true, limited: err.code === "PERMISSION_DENIED" ? "rules" : "network" };
+      }
+      throw err;
+    }
+    const devices = rows.map((d) => ({ ...d, current: d.id === currentId }));
+    if (!devices.some((d) => d.current)) devices.push(me);
+    devices.sort((a, b) => (b.current - a.current) || (b.lastActiveAt - a.lastActiveAt));
+    return { devices, currentId, cloud: true };
+  }
+
+  /** Logs the chosen devices out (needs the Passkey). The current device cannot be logged out here. */
+  async logoutDevices(ids, passkey, master = "") {
+    this.#need();
+    if (this.#account?.email) await this.requirePasskey(passkey, { allowCache: false });
+    else await this.#authenticate(passkey, master, false);
+    const currentId = getDeviceId();
+    const targets = [...new Set((ids || []).map(String))].filter((id) => id && id !== currentId);
+    if (!targets.length) return { ok: true, loggedOut: 0 };
+    if (!this.#deviceCloudReady()) throw new VaultError("OFFLINE", "Logging other devices out needs an internet connection.");
+    await this.#ensureValidFirebaseToken();
+    const { uid, idToken } = this.#account;
+    let loggedOut = 0;
+    for (const id of targets) {
+      await firestorePatchDevice(uid, idToken, id, { revoked: true, revokedAt: Date.now() });
+      loggedOut++;
+    }
+    return { ok: true, loggedOut };
+  }
+
+  /** Removes devices that are already logged out from the history. Active devices are never removed. */
+  async removeDeviceHistory(ids) {
+    this.#need();
+    if (!this.#deviceCloudReady()) throw new VaultError("OFFLINE", "Removing history needs an internet connection.");
+    await this.#ensureValidFirebaseToken();
+    const { uid, idToken } = this.#account;
+    const rows = new Map((await firestoreListDevices(uid, idToken)).map((d) => [d.id, d]));
+    let removed = 0;
+    for (const id of new Set((ids || []).map(String))) {
+      const d = rows.get(id);
+      if (!d || id === getDeviceId() || !(d.revoked && d.signedOutAt)) continue;
+      await firestoreDeleteDevice(uid, idToken, id);
+      removed++;
+    }
+    return { ok: true, removed };
+  }
+
   async revokeOtherSessions(passkey, master = "") {
     this.#need();
     const { creds } = this.#account?.email
@@ -4253,6 +4364,16 @@ export class Vault {
       : await this.#authenticate(passkey, master, false);
 
     const apiRes = await this.api.revokeOtherSessions(creds?.auth).catch(() => ({ ok: true, revoked: 0 }));
+    // Also log out every other signed-in device record (cloud accounts)
+    try {
+      if (this.#deviceCloudReady()) {
+        const { uid, idToken } = this.#account;
+        const me = getDeviceId();
+        for (const d of await firestoreListDevices(uid, idToken)) {
+          if (d.id !== me && !d.revoked) await firestorePatchDevice(uid, idToken, d.id, { revoked: true, revokedAt: Date.now() });
+        }
+      }
+    } catch { /* best effort */ }
 
     if (this.#meta) {
       const nextSessionRev = (Number(this.#meta.sessionRev) || 1) + 1;

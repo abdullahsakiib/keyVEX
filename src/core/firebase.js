@@ -995,6 +995,66 @@ export async function firestoreDeleteTombstone(uid, idToken, entryId) {
   });
 }
 
+/* ============================================================================
+ * Signed-in devices (`users/{uid}/devices/{deviceId}`) — the "Where you're logged in" list.
+ * Plain metadata only (browser/OS label + times). Never contains vault data.
+ * ============================================================================ */
+
+const DEVICE_FIELDS = ["id", "label", "kind", "createdAt", "lastActiveAt", "revoked", "revokedAt", "signedOutAt"];
+
+function normalizeDevice(d) {
+  const row = fromFirestoreDoc(d);
+  if (!row) return null;
+  const id = row.id || (d.name ? decodeURIComponent(String(d.name).split("/").pop()) : "");
+  if (!id) return null;
+  return {
+    id,
+    label: String(row.label || "Unknown device").slice(0, 120),
+    kind: ["phone", "tablet", "desktop"].includes(row.kind) ? row.kind : "desktop",
+    createdAt: Number(row.createdAt) || 0,
+    lastActiveAt: Number(row.lastActiveAt) || Number(row.createdAt) || 0,
+    revoked: row.revoked === true,
+    revokedAt: Number(row.revokedAt) || 0,
+    signedOutAt: Number(row.signedOutAt) || 0
+  };
+}
+
+export async function firestoreGetDevice(uid, idToken, deviceId) {
+  const doc = await firestoreFetch(`/users/${encodeURIComponent(uid)}/devices/${encodeURIComponent(deviceId)}`, idToken);
+  return doc ? normalizeDevice(doc) : null;
+}
+
+/** Creates or updates one device record. Only the fields you pass are written. */
+export async function firestorePatchDevice(uid, idToken, deviceId, fields = {}) {
+  const payload = { id: deviceId };
+  for (const k of DEVICE_FIELDS) if (k !== "id" && fields[k] !== undefined) payload[k] = fields[k];
+  const mask = Object.keys(payload).map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join("&");
+  await firestoreFetch(`/users/${encodeURIComponent(uid)}/devices/${encodeURIComponent(deviceId)}?${mask}`, idToken, {
+    method: "PATCH",
+    body: toFirestoreFields(payload)
+  });
+}
+
+export async function firestoreListDevices(uid, idToken) {
+  const out = [];
+  let pageToken = "";
+  let safety = 0;
+  do {
+    const qs = `pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`;
+    const res = await firestoreFetch(`/users/${encodeURIComponent(uid)}/devices?${qs}`, idToken);
+    for (const d of res?.documents || []) {
+      const row = normalizeDevice(d);
+      if (row) out.push(row);
+    }
+    pageToken = res?.nextPageToken || "";
+  } while (pageToken && ++safety < 10);
+  return out;
+}
+
+export async function firestoreDeleteDevice(uid, idToken, deviceId) {
+  await firestoreFetch(`/users/${encodeURIComponent(uid)}/devices/${encodeURIComponent(deviceId)}`, idToken, { method: "DELETE" });
+}
+
 export async function firestoreGetVault(uid, idToken, { pageSize = 500 } = {}) {
   const { meta, name, email, updateTime, createdAt, schemaVersion } = await firestoreGetVaultMetaOnly(uid, idToken);
   const [entries, tombstones] = await Promise.all([
@@ -1226,6 +1286,12 @@ export async function firestoreDeleteVault(uid, idToken, { pageSize = 500, onSta
       await firestoreBatchDeleteDocNames(uid, idToken, tNames.slice(i, i + 500));
     }
   }
+
+  // Device list records (best effort: they hold no vault data)
+  try {
+    const devs = await firestoreListDevices(uid, idToken);
+    if (devs.length) await firestoreBatchDeleteDocNames(uid, idToken, devs.map((d) => `users/${encodeURIComponent(uid)}/devices/${encodeURIComponent(d.id)}`));
+  } catch { /* ignore */ }
 
   await onStage?.("deleting_profile");
   await firestoreFetch(`/users/${encodeURIComponent(uid)}`, idToken, { method: "DELETE" });

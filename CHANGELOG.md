@@ -1,5 +1,9 @@
 # KeyVEX Changelog
 
+## Glass is fixed at full
+
+- **Changed:** the glass level is now permanently 100%. The **Glass effect** slider was removed from Settings (the Appearance group is gone), and any value saved by an older version is ignored.
+
 ## Docs, About page, softer logo and a glass setting that never resets
 
 - **Changed:** `README.md` rewritten with a banner, feature cards, an encryption flow animation, a trust section, the technology table and a project map. Images live in `docs/assets/`.

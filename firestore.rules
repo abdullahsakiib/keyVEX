@@ -21,6 +21,9 @@ service cloud.firestore {
     //    - Owner-only read/create/update/delete (B3).
     //    - Fields: deletedAt (int), deletedRev (int), baseHash (string <= 128).
     //
+    // 3b. Subcollection: users/{userId}/devices/{deviceId}
+    //    - Owner-only. Device label + times + revoked flag (the "Where you're logged in" list).
+    //
     // 4. All other collections & unknown subcollections:
     //    - Strictly denied (`allow read, write: if false;`).
     // ===============================================================
@@ -113,6 +116,22 @@ service cloud.firestore {
         data.baseHash.size() <= 128;
     }
 
+    function isValidDeviceDoc(data, deviceId) {
+      return hasRequiredFields(data, ['id']) &&
+        hasOnlyAllowedFields(data, ['id', 'label', 'kind', 'createdAt', 'lastActiveAt', 'revoked', 'revokedAt', 'signedOutAt']) &&
+        data.id is string &&
+        data.id == deviceId &&
+        data.id.size() > 0 &&
+        data.id.size() <= 64 &&
+        (!('label' in data) || (data.label is string && data.label.size() <= 120)) &&
+        (!('kind' in data) || data.kind in ['phone', 'tablet', 'desktop']) &&
+        (!('createdAt' in data) || isValidTimeField(data.createdAt)) &&
+        (!('lastActiveAt' in data) || isValidTimeField(data.lastActiveAt)) &&
+        (!('revoked' in data) || data.revoked is bool) &&
+        (!('revokedAt' in data) || isValidTimeField(data.revokedAt)) &&
+        (!('signedOutAt' in data) || isValidTimeField(data.signedOutAt));
+    }
+
     // Global Default Deny
     match /{document=**} {
       allow read, write: if false;
@@ -147,6 +166,15 @@ service cloud.firestore {
         allow create, update: if isOwner(userId) &&
                                  isVerifiedOrGoogle() &&
                                  isValidTombstoneDoc(request.resource.data);
+      }
+
+      // Signed-in devices list ("Where you're logged in"): metadata only, owner-only.
+      match /devices/{deviceId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+                                 isVerifiedOrGoogle() &&
+                                 isValidDeviceDoc(request.resource.data, deviceId) &&
+                                 (request.method == 'create' || areImmutableFieldsUnchanged(['id', 'createdAt']));
       }
 
       match /deletionJobs/{jobId} {

@@ -1,15 +1,15 @@
 import { h } from "../dom.js";
 import { icon } from "../icons.js";
-import { passwordField, pinField, pinLengthSelector, notice } from "../components/fields.js";
+import { field, passwordField, pinField, pinLengthSelector, notice } from "../components/fields.js";
 import { openSheet, confirmSheet, setBusy, closeAllSheets } from "../components/sheet.js";
 import { masterPasswordSetup } from "../components/masterfield.js";
 import { toast, copySecret } from "../components/feedback.js";
-import { getSettings, setSetting, applyGlass } from "../settings.js";
+import { getSettings, setSetting } from "../settings.js";
 import { checkPin } from "../../core/strength.js";
 import { readBackup, MAX_IMPORT_FILE_BYTES } from "../../core/backup.js";
 import { errText, logAuthError } from "../errors.js";
 import { csvToEntries } from "../../core/csv.js";
-import { isInstalled, startInstallFlow } from "../components/install.js";
+import { isInstalled, canPromptInstall, startInstallFlow } from "../components/install.js";
 import { generateTotpSecret, verifyTotpCode, getTotpUri, generateQrSvg } from "../../core/totp.js";
 
 const download = (name, text, type = "application/json") => {
@@ -99,22 +99,6 @@ export function openSettings(ctx, onChange) {
     h("span", { class: "track" }),
     "Lock immediately when tab is hidden"
   );
-
-  // Apple-style sliders: thick glass track, the filled part follows the thumb (--p), live preview while dragging.
-  const slider = ({ label, hint, left, right, key, apply }) => {
-    const val = h("span", { class: "glass-val" }, `${s[key]}%`);
-    const input = h("input", { type: "range", class: "apple-range", min: "0", max: "100", step: "1", value: String(s[key]), "aria-label": label });
-    const paint = (v) => { input.style.setProperty("--p", `${v}%`); val.textContent = `${v}%`; };
-    paint(s[key]);
-    input.addEventListener("input", (e) => { const v = Number(e.target.value); paint(v); apply(v); setSetting(key, v); });
-    input.addEventListener("change", (e) => setSetting(key, Number(e.target.value)));
-    return { input, paint, root: h("div", { class: "set-block" },
-      h("div", { class: "set-head" }, h("span", { class: "set-label" }, label), val),
-      h("div", { class: "glass-ctl" }, input, h("div", { class: "glass-ends" }, h("span", {}, left), h("span", {}, right))),
-      hint && h("small", { class: "muted" }, hint)) };
-  };
-  const glassCtl = slider({ label: "Glass effect", left: "Solid", right: "Clear", key: "glass", apply: applyGlass,
-    hint: "Controls how see-through every panel is — blur, transparency, rim light and shadow all move together." });
 
   const currentPair = (autofocus = true) => ({
     passkey: pinField({ label: "Enter your Passkey", name: "current-passkey", length: acctPinLen, autofocus }),
@@ -243,37 +227,126 @@ export function openSettings(ctx, onChange) {
     });
   };
 
-  // Device & Session Management / Revoke Other Sessions
+  // "Where you're logged in": every device/browser signed in to this account, with history.
+  // Pick one or more → log them out (needs the Passkey) or remove already-logged-out ones from the history.
   const manageSessions = () => {
-    const cur = currentPair();
-    const sessionSummary = h("div", { class: "session-card glass" },
-      h("strong", null, "Active device & session status"),
-      h("span", { class: "muted small" }, "Checking active sessions…")
-    );
-    vault.listSessions?.().then((info) => {
-      sessionSummary.replaceChildren(
-        h("strong", null, `${info.activeSessions || 1} active session${(info.activeSessions || 1) === 1 ? "" : "s"}`),
-        h("span", { class: "muted small" }, `Current device: ${info.email || "Local Vault"} · Session revision v${info.sessionRev || 1}`)
-      );
-    }).catch(() => {});
+    const selected = new Set();
+    const listEl = h("div", { class: "device-list", role: "list" }, h("p", { class: "muted small" }, "Loading your devices…"));
+    const msg = h("div", { class: "flow-msg", "aria-live": "polite" });
+    const cur = currentPair(false);
+    const logoutBtn = h("button", { class: "btn danger", type: "button", disabled: true }, "Log out selected");
+    const removeBtn = h("button", { class: "btn glass", type: "button", disabled: true }, icon("trash", 16), "Remove from history");
+    const selectAllBtn = h("button", { class: "link small", type: "button" }, "Select all other devices");
+    let devices = [];
+    let cloud = true;
 
-    const nodes = isTwoLayer
-      ? [sessionSummary, cur.passkey.root]
-      : [sessionSummary, cur.passkey.root, cur.master.root];
+    const ago = (t) => {
+      if (!t) return "never";
+      const m = Math.round((Date.now() - t) / 60000);
+      if (m < 1) return "just now";
+      if (m < 60) return `${m} min ago`;
+      const hr = Math.round(m / 60);
+      if (hr < 24) return `${hr} hour${hr === 1 ? "" : "s"} ago`;
+      const d = Math.round(hr / 24);
+      return d < 30 ? `${d} day${d === 1 ? "" : "s"} ago` : new Date(t).toLocaleDateString();
+    };
+    const stateOf = (d) => d.current ? "current" : d.revoked ? (d.signedOutAt ? "out" : "pending") : "active";
 
-    formSheet({
-      title: "Devices & Sessions",
-      action: "Revoke Other Sessions",
-      danger: true,
-      text: "Sign out all other browsers and devices signed into this account while keeping this device active.",
-      nodes,
-      run: async (sh) => {
-        if (!cur.passkey.input.value) throw new Error("Enter your current Passkey to revoke other sessions.");
-        await vault.revokeOtherSessions(cur.passkey.input.value, isTwoLayer ? "" : cur.master.input.value);
-        sh.close();
-        toast("All other sessions have been revoked");
+    const sync = () => {
+      const picked = devices.filter((d) => selected.has(d.id));
+      const activePicked = picked.filter((d) => stateOf(d) === "active");
+      const outPicked = picked.filter((d) => stateOf(d) === "out");
+      logoutBtn.disabled = !activePicked.length;
+      logoutBtn.textContent = activePicked.length ? `Log out selected (${activePicked.length})` : "Log out selected";
+      removeBtn.disabled = !outPicked.length;
+      cur.passkey.root.hidden = !activePicked.length;
+      selectAllBtn.hidden = !devices.some((d) => stateOf(d) === "active");
+    };
+
+    const paint = () => {
+      if (!devices.length) { listEl.replaceChildren(h("p", { class: "muted small" }, "No devices found.")); sync(); return; }
+      listEl.replaceChildren(...devices.map((d) => {
+        const st = stateOf(d);
+        const selectable = st === "active" || st === "out";
+        const detail = st === "out" ? `Logged out ${ago(d.revokedAt || d.signedOutAt)}`
+          : st === "pending" ? "Will log out the next time it connects"
+          : st === "current" ? "Active now"
+          : `Last active ${ago(d.lastActiveAt)}`;
+        const box = h("input", { type: "checkbox", "aria-label": `Select ${d.label}`, disabled: selectable ? null : true,
+          checked: selected.has(d.id) ? true : null,
+          onchange: (e) => { if (e.target.checked) selected.add(d.id); else selected.delete(d.id); sync(); } });
+        return h("label", { class: "device-row glass" + (st === "out" || st === "pending" ? " is-out" : ""), role: "listitem" },
+          box,
+          h("span", { class: "device-ico" }, icon(d.kind === "phone" ? "phone" : d.kind === "tablet" ? "tablet" : "desktop", 34)),
+          h("span", { class: "meta" },
+            h("span", { class: "name" }, d.label, st === "current" && h("span", { class: "pill" }, "This device")),
+            h("span", { class: "sub" }, `${detail} · First signed in ${new Date(d.createdAt || d.lastActiveAt).toLocaleDateString()}`)));
+      }));
+      sync();
+    };
+
+    selectAllBtn.onclick = () => {
+      devices.filter((d) => stateOf(d) === "active").forEach((d) => selected.add(d.id));
+      paint();
+    };
+
+    const load = async () => {
+      try {
+        const res = await vault.listDevices();
+        devices = res.devices; cloud = res.cloud;
+        [...selected].forEach((id) => { if (!devices.some((d) => d.id === id)) selected.delete(id); });
+        paint();
+        if (res.limited === "rules") msg.replaceChildren(notice("warn", "Other devices can’t be listed yet: the updated Firestore security rules (firestore.rules) still need to be published in the Firebase Console. Until then only this device is shown."));
+        else if (res.limited === "network") msg.replaceChildren(notice("warn", "Couldn’t load your other devices right now. Check your connection and reopen this page."));
+        else if (!cloud) msg.replaceChildren(notice("info", "This vault is local-only, so only this device is listed. Sign in with an account to see all your devices."));
+      } catch (err) {
+        listEl.replaceChildren(notice("err", errText(err)));
       }
+    };
+
+    logoutBtn.onclick = async () => {
+      msg.replaceChildren();
+      const ids = devices.filter((d) => selected.has(d.id) && stateOf(d) === "active").map((d) => d.id);
+      if (!cur.passkey.input.value) { msg.replaceChildren(notice("err", "Enter your Passkey to log devices out.")); return; }
+      setBusy(logoutBtn, true, "Logging out…");
+      try {
+        const res = await vault.logoutDevices(ids, cur.passkey.input.value, "");
+        cur.passkey.input.value = "";
+        selected.clear();
+        toast(`${res.loggedOut} device${res.loggedOut === 1 ? "" : "s"} will be logged out`);
+        await load();
+      } catch (err) {
+        logAuthError("logoutDevices", err);
+        msg.replaceChildren(notice("err", errText(err)));
+      } finally { setBusy(logoutBtn, false); sync(); }
+    };
+
+    removeBtn.onclick = async () => {
+      msg.replaceChildren();
+      const ids = devices.filter((d) => selected.has(d.id) && stateOf(d) === "out").map((d) => d.id);
+      setBusy(removeBtn, true, "Removing…");
+      try {
+        const res = await vault.removeDeviceHistory(ids);
+        selected.clear();
+        toast(`Removed ${res.removed} from history`);
+        await load();
+      } catch (err) {
+        msg.replaceChildren(notice("err", errText(err)));
+      } finally { setBusy(removeBtn, false); sync(); }
+    };
+
+    openSheet({
+      title: "Where you’re logged in",
+      content: h("div", { class: "flow" },
+        h("p", { class: "muted" }, "Phones, computers and browsers signed in to your account. Select any device to log it out. A logged-out device is signed out the next time it is online, and your vault stays locked behind your Passkey."),
+        selectAllBtn,
+        listEl,
+        cur.passkey.root,
+        msg,
+        h("div", { class: "row-btns" }, removeBtn, logoutBtn))
     });
+    cur.passkey.root.hidden = true;
+    load();
   };
 
   // PART 4, F5, B13: App-level lock (UI only) with Passkey step-up, auto-clearing copySecret, local QR code, and 8 backup codes
@@ -549,15 +622,35 @@ export function openSettings(ctx, onChange) {
         }, icon("user", 16), "Verify with Google")
       : null;
 
+    // Type-to-confirm (like Render): click the phrase to copy it, then paste/type it to unlock deletion.
+    const DELETE_PHRASE = "delete my account";
+    const phraseBtn = h("button", {
+      class: "confirm-phrase", type: "button", title: "Click to copy", "aria-label": `Copy “${DELETE_PHRASE}”`,
+      onclick: async () => {
+        try { await navigator.clipboard.writeText(DELETE_PHRASE); } catch {
+          const ta = h("textarea", { style: { position: "fixed", opacity: "0" } }, DELETE_PHRASE);
+          document.body.append(ta); ta.select(); try { document.execCommand("copy"); } catch { /* ignore */ } ta.remove();
+        }
+        toast("Copied");
+      }
+    }, DELETE_PHRASE, icon("copy", 15));
+    const confirmField = field({
+      label: "Type the phrase to confirm", name: "delete-confirm", autocomplete: "off", placeholder: DELETE_PHRASE
+    });
+    const confirmBox = h("div", { class: "confirm-box" },
+      h("p", { class: "small" }, "To delete your account, type ", phraseBtn, " below."),
+      confirmField.root);
+
     const progressEl = h("div", { class: "small muted", "aria-live": "polite" });
     const nodes = isTwoLayer
       ? [
           ...(isGoogleAccount ? [googleVerifyBtn, googleVerifyStatus] : []),
           cur.passkey.root,
           ...(reauthPw ? [reauthPw.root] : []),
+          confirmBox,
           progressEl
         ]
-      : [cur.passkey.root, cur.master.root, progressEl];
+      : [cur.passkey.root, cur.master.root, confirmBox, progressEl];
 
     formSheet({
       title: "Delete account",
@@ -568,6 +661,9 @@ export function openSettings(ctx, onChange) {
         : "Your account and every password in it are deleted for good. Export a backup first if you might need it.",
       nodes,
       run: async () => {
+        if (confirmField.input.value.trim().toLowerCase() !== DELETE_PHRASE) {
+          throw new Error(`Type “${DELETE_PHRASE}” in the box to confirm.`);
+        }
         if (isGoogleAccount && (googleVerified || !cur.passkey.input.value)) {
           if (!vault.passkeyResetVerified) {
             await vault.verifyPasskeyResetIdentity({ googleSession: true });
@@ -656,17 +752,15 @@ export function openSettings(ctx, onChange) {
       h("div", { class: "group-label" }, "General"),
       h("div", { class: "set-block" }, h("span", { class: "set-label" }, "Auto-lock after inactivity"), lockSeg),
       h("div", { class: "set-block" }, lockOnHideToggle, h("small", { class: "muted", style: { display: "block", marginTop: "6px" } }, "Off: the vault stays open until the auto-lock timer ends — even after a refresh. On: it locks as soon as you leave the tab.")),
-      h("div", { class: "group-label" }, "Appearance"),
-      glassCtl.root,
       h("div", { class: "group-label" }, "App"),
-      !isInstalled() && row("download", "Install app / Add to Home Screen", "Open KeyVEX like a normal app and keep it available offline", () => { startInstallFlow(); }),
+      !isInstalled() && row("download", "Add to Home Screen / Install app", canPromptInstall() ? "One tap — installs KeyVEX like a normal app" : "Open KeyVEX like a normal app and keep it available offline", () => { startInstallFlow(); }),
       row("info", "About KeyVEX", "Version 1.0.0 · Created by Abdullah Sakib", () => openAbout(ctx)),
       h("div", { class: "group-label" }, "Security"),
       row("key", "Change Passkey", "4-digit or 6-digit PIN for opening your vault", changePasskey),
       isTwoLayer && !isGoogleAccount && row("shield", "Change Account Password", "Update your Email & Password login credential", changeAccountPassword),
       !isTwoLayer && row("shield", "Change Master Password", "Guards every important action · needs both credentials", changeMaster),
       isTwoLayer && row("shield", "App-level lock (UI only)", acct?.totpEnabled ? "Enabled · Prompts for 6-digit Authenticator code after sign-in" : "Disabled · Add an app-level Authenticator code check on sign-in", manageTotp),
-      row("lock", "Revoke Other Sessions", "Sign out all other devices and browsers", manageSessions),
+      row("users", "Where you’re logged in", "See your devices and log out any of them", manageSessions),
       h("div", { class: "group-label" }, "Backup"),
       row("download", "Backup & Export", "Save an encrypted copy of your vault", exportBackup),
       row("upload", "Restore & Import", "Restore a KeyVEX backup (.json) or CSV into your vault", restoreImport),

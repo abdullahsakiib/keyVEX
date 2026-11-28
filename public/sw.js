@@ -37,7 +37,7 @@ function normalizeCacheKeyUrl(urlObj) {
 
 /**
  * A Response with `redirected === true` must never be served for a navigation (browsers reject it with a network
- * error). Some hosts redirect `/index.html` -> `/`, so every response is rebuilt without the redirect flag
+ * error). Cloudflare redirects `/index.html` -> `/`, so every response is rebuilt without the redirect flag
  * before it is stored or returned.
  */
 async function cleanResponse(res) {

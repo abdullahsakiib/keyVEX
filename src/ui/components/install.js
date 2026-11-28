@@ -76,26 +76,60 @@ function stepList(steps) {
     ...steps.map((s) => h("li", null, s)));
 }
 
-/** Instructions sheet for browsers without a programmatic install prompt. */
+/** Which browser family is this? (only used to pick the right instructions) */
+function detectBrowser() {
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+  if (/CriOS/i.test(ua)) return "chrome-ios";
+  if (/FxiOS/i.test(ua)) return "firefox-ios";
+  if (/EdgiOS/i.test(ua)) return "edge-ios";
+  if (/OPiOS|OPT\//i.test(ua)) return "opera-ios";
+  if (/SamsungBrowser/i.test(ua)) return "samsung";
+  if (/Firefox/i.test(ua)) return "firefox";
+  if (/Edg\//i.test(ua)) return "edge";
+  if (/OPR\//i.test(ua)) return "opera";
+  if (/Chrome|Chromium/i.test(ua)) return "chrome";
+  if (/Safari/i.test(ua)) return "safari";
+  return "other";
+}
+
+/**
+ * Instructions sheet for browsers without a programmatic install prompt (iPhone/iPad never have one,
+ * and some Android/desktop browsers only offer it from their own menu). Steps match the browser in use.
+ */
 export function openInstallHelp() {
+  const browser = detectBrowser();
+  const ios = isIosDevice();
+  const android = /Android/i.test(navigator.userAgent || "");
   let steps;
-  let intro = "Install KeyVEX on your device so it opens like a normal app, works offline and keeps your vault on this device.";
-  if (isIosDevice()) {
+  let note = "";
+  const intro = "Install KeyVEX on your device so it opens like a normal app, works offline and keeps your vault on this device.";
+  if (ios) {
+    const share = browser === "safari"
+      ? "Tap the Share button (square with an arrow) in the bottom bar."
+      : browser === "firefox-ios"
+        ? "Tap the menu (☰) at the bottom, then “Share”."
+        : "Tap the Share button (square with an arrow) next to the address bar, or open the ⋯ menu and choose “Share”.";
     steps = [
-      "Open KeyVEX in Safari (not inside another app's browser).",
-      "Tap the Share button (square with an arrow) at the bottom of the screen.",
-      "Scroll down and tap “Add to Home Screen”, then tap “Add”.",
-      "Open KeyVEX from your Home Screen and sign in once inside that app."
+      share,
+      "Scroll down and tap “Add to Home Screen”.",
+      "Tap “Add”. Open KeyVEX from your Home Screen and sign in once inside that app."
     ];
-  } else if (/Android/i.test(navigator.userAgent || "")) {
-    steps = [
-      "Open the browser menu (⋮) in Chrome.",
-      "Tap “Install app” or “Add to Home screen”.",
-      "Confirm with “Install”. KeyVEX then appears with your other apps."
-    ];
+    note = browser === "safari"
+      ? "Apple does not let websites install themselves, so this one step has to be done by you."
+      : "Apple does not let websites install themselves. If “Add to Home Screen” is missing in this browser, open KeyVEX in Safari and use Share → Add to Home Screen.";
+  } else if (android) {
+    steps = browser === "firefox"
+      ? ["Open the browser menu (⋮).", "Tap “Install” (or “Add to Home screen”).", "Confirm with “Add”."]
+      : browser === "samsung"
+        ? ["Open the menu (☰) at the bottom right.", "Tap “Add page to” → “Home screen” (or “Install app”).", "Confirm with “Add”."]
+        : ["Open the browser menu (⋮).", "Tap “Install app” or “Add to Home screen”.", "Confirm with “Install”. KeyVEX then appears with your other apps."];
+  } else if (browser === "safari") {
+    steps = ["In the menu bar choose File → “Add to Dock…”.", "Confirm with “Add”."];
+  } else if (browser === "firefox") {
+    steps = ["Firefox on computers cannot install web apps.", "Open KeyVEX in Chrome or Edge and use the install icon at the right end of the address bar."];
   } else {
     steps = [
-      "In Chrome or Edge, click the install icon at the right end of the address bar (or open the ⋮ menu → “Install KeyVEX”).",
+      "Click the install icon at the right end of the address bar (or open the ⋮ menu → “Install KeyVEX”).",
       "Confirm with “Install”. KeyVEX then opens in its own window."
     ];
   }
@@ -103,18 +137,15 @@ export function openInstallHelp() {
     title: "Install KeyVEX",
     content: h("div", { class: "flow" },
       h("p", { class: "muted" }, intro),
-      stepList(steps)
+      stepList(steps),
+      note && h("p", { class: "muted small" }, note)
     )
   });
 }
 
 /** Single entry point for UI buttons: native prompt when possible, instructions otherwise. */
 export async function startInstallFlow() {
-  if (canPromptInstall()) {
-    const res = await promptInstall();
-    if (res === "accepted") return res;
-    return res;
-  }
+  if (canPromptInstall()) return promptInstall(); // Android / desktop Chrome, Edge, Opera, Samsung: native dialog right away
   openInstallHelp();
   return "help";
 }

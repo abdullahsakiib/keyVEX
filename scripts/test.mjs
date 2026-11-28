@@ -373,7 +373,7 @@ function createFirebaseEmulator() {
 
   function ensureStore(uid) {
     if (!firestoreUsers.has(uid)) {
-      firestoreUsers.set(uid, { doc: null, entries: new Map(), tombstones: new Map() });
+      firestoreUsers.set(uid, { doc: null, entries: new Map(), tombstones: new Map(), devices: new Map() });
     }
     return firestoreUsers.get(uid);
   }
@@ -714,6 +714,31 @@ function createFirebaseEmulator() {
           store.tombstones.delete(entryId);
           return jsonRes(200, {});
         }
+      }
+
+      // 3d2. Signed-in devices (`/documents/users/{uid}/devices[/{deviceId}]`)
+      const matchDev = /\/documents\/users\/([^/?]+)\/devices(?:\/([^/?]+))?(?:\?(.*))?$/.exec(url);
+      if (matchDev) {
+        const uid = decodeURIComponent(matchDev[1]);
+        const devId = matchDev[2] ? decodeURIComponent(matchDev[2]) : null;
+        if (uid !== authedUid) return jsonRes(403, { error: { message: "PERMISSION_DENIED" } });
+        const store = ensureStore(uid);
+        if (!devId && method === "GET") return jsonRes(200, store.devices.size ? { documents: [...store.devices.values()] } : {});
+        if (devId && method === "GET") {
+          const d = store.devices.get(devId);
+          return d ? jsonRes(200, d) : jsonRes(404, { error: { status: "NOT_FOUND" } });
+        }
+        if (devId && method === "PATCH") {
+          const prev = store.devices.get(devId);
+          const docObj = {
+            name: `projects/keyvex/databases/(default)/documents/users/${uid}/devices/${devId}`,
+            fields: { ...(prev?.fields || {}), ...(body.fields || {}) },
+            updateTime: makeUpdateTime()
+          };
+          store.devices.set(devId, docObj);
+          return jsonRes(200, docObj);
+        }
+        if (devId && method === "DELETE") { store.devices.delete(devId); return jsonRes(200, {}); }
       }
 
       // 3e. Paginated tombstones list (`/documents/users/{uid}/tombstones`)
@@ -2473,11 +2498,44 @@ describe("v1.0.0 Complete Project Repair, Build Stabilization & Production Readi
       const settingsText = document.querySelector("#layer").textContent;
       expect(settingsText).toContain("About KeyVEX");
       expect(settingsText).toContain("Version 1.0.0");
-      expect(settingsText).toContain("Revoke Other Sessions");
+      expect(settingsText).toContain("Where you’re logged in");
+      expect(settingsText).not.toContain("Revoke Other Sessions");
       document.querySelector("#layer").replaceChildren();
     } finally {
       await srv.close();
     }
+  });
+
+  it("Where you're logged in: lists devices, logs a chosen device out (it signs itself out), and removes logged-out ones from history", async () => {
+    const a = new Vault(new Api("http://127.0.0.1:1", { allowOffline: true }));
+    const acct = await a.signUpAccount({ name: "Dev", email: "devlist@gmail.com", password: "DevListPass!1" });
+    await a.setupPasskey("7392");
+    expect(await a.checkThisDevice({ force: true })).toBe("ok");
+
+    // A second device (another browser) signs in: simulate its record directly in Firestore
+    const { firestorePatchDevice } = await import("../src/core/firebase.js");
+    await firestorePatchDevice(acct.uid, a.account.idToken, "other-phone-1", { label: "Chrome on Android", kind: "phone", createdAt: Date.now() - 86400000, lastActiveAt: Date.now() - 120000, revoked: false });
+
+    const res = await a.listDevices();
+    expect(res.devices.length).toBe(2);
+    expect(res.devices[0].current).toBe(true);
+    expect(res.devices.find((d) => d.id === "other-phone-1").label).toBe("Chrome on Android");
+
+    await expect(a.logoutDevices(["other-phone-1"], "0000")).rejects.toMatchObject({ code: "BAD_PASSKEY" });
+    expect((await a.logoutDevices(["other-phone-1", res.currentId], "7392")).loggedOut).toBe(1); // current device is never logged out here
+    expect((await a.listDevices()).devices.find((d) => d.id === "other-phone-1").revoked).toBe(true);
+
+    // Not removable until that device has actually signed itself out
+    expect((await a.removeDeviceHistory(["other-phone-1"])).removed).toBe(0);
+    await firestorePatchDevice(acct.uid, a.account.idToken, "other-phone-1", { signedOutAt: Date.now() });
+    expect((await a.removeDeviceHistory(["other-phone-1"])).removed).toBe(1);
+    expect((await a.listDevices()).devices.length).toBe(1);
+
+    // This device gets logged out from somewhere else -> next check signs it out
+    await firestorePatchDevice(acct.uid, a.account.idToken, res.currentId, { revoked: true, revokedAt: Date.now() });
+    expect(await a.checkThisDevice({ force: true })).toBe("revoked");
+    expect(a.accountSignedIn).toBe(false);
+    expect(a.lastSessionNotice).toContain("logged out");
   });
 });
 

@@ -9,7 +9,7 @@ import { openDetail } from "../sheets/detail.js";
 import { openPicker } from "../sheets/entryForm.js";
 import { openGenerator } from "../sheets/generator.js";
 import { openSecurityCheck } from "../sheets/audit.js";
-import { openSettings, openAbout } from "../sheets/settings.js";
+import { openSettings } from "../sheets/settings.js";
 import { openShortcuts } from "../sheets/shortcuts.js";
 import { getSettings, setSetting } from "../settings.js";
 import { auditEntries } from "../../core/audit.js";
@@ -134,7 +134,6 @@ export function vaultScreen(ctx, props = {}) {
   const add = () => openPicker(ctx, refresh);
   const security = () => openSecurityCheck(ctx, refresh);
   const settings = () => openSettings(ctx, refresh);
-  const about = () => openAbout(ctx);
   const generator = () => openGenerator({ vault });
   const syncNow = async () => {
     try {
@@ -326,7 +325,6 @@ export function vaultScreen(ctx, props = {}) {
         sideLink("shield", "Security check", security),
         sideLink("wand", "Password generator", generator),
         sideLink("keyboard", "Keyboard shortcuts", openShortcuts),
-        sideLink("info", "About KeyVEX", about),
         sideLink("gear", "Settings", settings))),
     h("div", { class: "content" },
       h("header", { class: "topbar" },
