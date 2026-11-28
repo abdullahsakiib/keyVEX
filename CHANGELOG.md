@@ -1,5 +1,20 @@
 # KeyVEX Changelog
 
+## Docs, About page, softer logo and a glass setting that never resets
+
+- **Changed:** `README.md` rewritten with a banner, feature cards, an encryption flow animation, a trust section, the technology table and a project map. Images live in `docs/assets/`.
+- **Changed:** About KeyVEX is regrouped into Security, Storage and Project, and the "Zero-Knowledge" wording was removed from the app, `index.html` and `package.json`.
+- **Changed:** the logo is slightly darker (less white glow, gloss and rim, softer shield) and is now one fixed artwork. It no longer reads the page's colour variables. All icons in `public/` were regenerated.
+- **Fixed:** the Glass effect level is saved while you drag the slider, is stored under its own key (`keyvex.glass`) as well as in `keyvex.settings`, and is read from that key before first paint. Nothing else rewrites it.
+- **Removed:** the `prefers-reduced-transparency` rule that forced the glass level to 0 regardless of the saved setting.
+
+## One liquid-glass theme (no dark / light split)
+
+- **Changed:** the Dark / Light / System picker is gone. The app now has a single sky-to-navy glass theme built from the logo colours (`src/styles/theme.css` replaces `themes.css` + `liquid.css`). Every panel is frosted, navy-tinted glass with white text; selected items are white glass lenses with navy ink.
+- **Added:** Settings → Appearance with one Apple-style slider, **Glass effect** (Solid ↔ Clear: blur, transparency, rim light, shadow, background capsules). It applies live, is stored in `keyvex.settings`, and is applied before first paint by `public/theme-boot.js`. Colours are fixed (no colour control).
+- **Changed:** one logo colourway and one icon set (`public/icons/`, one `manifest.webmanifest`); the per-theme icons and manifests were removed.
+- **Checked:** text contrast is at least 5:1 at both ends of the glass slider.
+
 ## New logo, theme-aware icons & smarter auto-lock
 
 - **Added:** new glass / 3D shield-and-key logo (`src/ui/logo.js`) in every theme colourway (Ocean, Sunset, Violet, Light). It is used on the login/register/vault screens (follows the theme live), as the browser-tab icon, as the iPhone Home-Screen icon, and as the installed-app icon. Installing the app while a theme is active installs that theme's logo (`public/manifest-<theme>.webmanifest`, `public/icons/<theme>/…`, regenerated with `node scripts/gen-icons.mjs`).

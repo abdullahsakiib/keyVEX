@@ -133,7 +133,7 @@ export function verifyDistAssetsExist(distDir = join(root, "dist")) {
 
 /**
  * Offline support: stamps `dist/sw.js` with every hashed asset (JS, CSS, fonts) so the whole app shell is cached at
- * install time, and writes `dist/.assetsignore` so build-only files are not uploaded to Cloudflare.
+ * install time.
  */
 export function finalizeServiceWorker(distDir = join(root, "dist")) {
   const swPath = join(distDir, "sw.js");
@@ -151,7 +151,6 @@ export function finalizeServiceWorker(distDir = join(root, "dist")) {
   }
   sw = sw.replace("__KEYVEX_PRECACHE__", JSON.stringify(urls)).replaceAll("__KEYVEX_BUILD__", buildId);
   writeFileSync(swPath, sw);
-  writeFileSync(join(distDir, ".assetsignore"), ".vite\n.assetsignore\n");
   return { buildId, precached: urls.length };
 }
 
@@ -331,7 +330,7 @@ export function runProductionBuild({ requireViteCli = false } = {}) {
 
   // 1. Copy public/ files (favicon.svg, icon.svg, PNG icons, manifest.webmanifest, sw.js, offline.html, _headers, _redirects)
   const pubDir = join(root, "public");
-  cpSync(pubDir, dist, { recursive: true }); // includes icons/<theme>/ and manifest-<theme>.webmanifest
+  cpSync(pubDir, dist, { recursive: true }); // includes icons/
 
   // 2. Copy and content-hash WOFF2 fonts (Inter & Manrope) into dist/assets/
   const fontsDir = join(root, "src", "styles", "fonts");
@@ -353,7 +352,7 @@ export function runProductionBuild({ requireViteCli = false } = {}) {
   }
 
   // 3. Bundle & minify CSS in the exact order imported by src/main.js
-  const cssFiles = ["tokens.css", "base.css", "glass.css", "screens.css", "components.css"];
+  const cssFiles = ["tokens.css", "base.css", "glass.css", "screens.css", "components.css", "theme.css"];
   for (const f of cssFiles) {
     const p = join(root, "src", "styles", f);
     if (!existsSync(p)) {

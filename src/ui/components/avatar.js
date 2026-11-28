@@ -12,7 +12,7 @@ export function avatar(name, size = "md") {
   }
   let hash = 0;
   for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) % 360;
-  const hue = 8 + (hash % 40);
+  const hue = 205 + (hash % 35);
   return h("div", {
     class: `avatar ${size}`,
     style: { background: `linear-gradient(135deg,hsl(${hue},72%,46%),hsl(${(hue + 14) % 360},70%,30%))` }

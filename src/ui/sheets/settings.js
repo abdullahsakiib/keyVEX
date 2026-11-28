@@ -4,7 +4,7 @@ import { passwordField, pinField, pinLengthSelector, notice } from "../component
 import { openSheet, confirmSheet, setBusy, closeAllSheets } from "../components/sheet.js";
 import { masterPasswordSetup } from "../components/masterfield.js";
 import { toast, copySecret } from "../components/feedback.js";
-import { getSettings, setSetting, applyTheme, THEMES } from "../settings.js";
+import { getSettings, setSetting, applyGlass } from "../settings.js";
 import { checkPin } from "../../core/strength.js";
 import { readBackup, MAX_IMPORT_FILE_BYTES } from "../../core/backup.js";
 import { errText, logAuthError } from "../errors.js";
@@ -39,30 +39,39 @@ function formSheet({ title, text, nodes, action, danger = false, run }) {
 }
 
 /**
- * International-standard professional About KeyVEX modal (`Version 1.0` — First Official Release).
- * No pill/bubble behind the version name; displays Owner & Developer: Abdullah Sakib.
+ * About KeyVEX — what the app is, how it protects your data, and who built it.
+ * Three short groups: Overview, Security, Project.
  */
 export function openAbout(ctx) {
   const vault = ctx?.vault;
+  const row = (label, value) =>
+    h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, label), h("strong", null, value));
+  const group = (title, ...rows) =>
+    h("section", { class: "about-group" }, h("h3", { class: "about-group-title" }, title), h("div", { class: "about-specs" }, ...rows));
   return openSheet({
     title: "About KeyVEX",
     content: [
       h("div", { class: "about-card glass" },
         h("div", { class: "about-header" },
-          h("strong", { class: "about-title" }, "KeyVEX — Zero-Knowledge Password Manager"),
-          h("span", { class: "about-version" }, "Version 1.0 (Version 1.0.0 — First Official Release)")
+          h("strong", { class: "about-title" }, "KeyVEX"),
+          h("span", { class: "about-version" }, "Version 1.0.0 · First Official Release")
         ),
-        h("p", { class: "muted small" },
-          "KeyVEX is an enterprise-grade, zero-knowledge encrypted password vault engineered to protect your digital credentials across devices. Every password, note, and generated secret is sealed locally on your device before ever being stored or synchronized."
+        h("p", { class: "muted small about-lead" },
+          "KeyVEX is a password manager that works offline and syncs across your devices. Your passwords, notes and generator history are encrypted on your device before they are saved or synced, so only you can read them."
         ),
-        h("div", { class: "about-specs" },
-          h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, "Owner & Developer"), h("strong", null, "Abdullah Sakib")),
-          h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, "Release Edition"), h("strong", null, "Version 1.0 (First Official Release)")),
-          h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, "Vault Encryption"), h("strong", null, "AES-256-GCM (96-bit IV + Authenticated AAD)")),
-          h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, "Key Derivation"), h("strong", null, "PBKDF2-HMAC-SHA256 (600,000 iter) + HKDF")),
-          h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, "Key Wrapping"), h("strong", null, "256-bit AES-KW (RFC 3394)")),
-          h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, "Identity & Access"), h("strong", null, "2-Layer Auth (Account + 4/6-Digit Passkey)")),
-          h("div", { class: "about-spec-row" }, h("span", { class: "muted" }, "Storage Engine"), h("strong", null, vault?.syncStatus === "cloud" ? "Cloud Firestore + Local IndexedDB" : "Encrypted Local IndexedDB"))
+        group("Security",
+          row("Vault encryption", "AES-256-GCM"),
+          row("Key derivation", "PBKDF2-SHA256 (600,000 rounds) + HKDF"),
+          row("Key wrapping", "AES-KW (RFC 3394)"),
+          row("Sign-in", "Account + 4 or 6-digit Passkey")
+        ),
+        group("Storage",
+          row("This device", "Encrypted IndexedDB"),
+          row("Cloud sync", vault?.syncStatus === "cloud" ? "Cloud Firestore (encrypted)" : "Off (local only)")
+        ),
+        group("Project",
+          row("Developer", "Abdullah Sakib"),
+          row("Release", "v1.0.0")
         )
       )
     ]
@@ -91,10 +100,21 @@ export function openSettings(ctx, onChange) {
     "Lock immediately when tab is hidden"
   );
 
-  const themeRow = h("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour theme" },
-    THEMES.map((t) => h("button", { type: "button", role: "radio", class: "swatch" + (s.theme === t ? " on" : ""), "aria-checked": String(s.theme === t), "data-swatch": t,
-      onclick: (e) => { setSetting("theme", t); applyTheme(t); [...themeRow.children].forEach((c) => { c.classList.remove("on"); c.setAttribute("aria-checked", "false"); }); e.currentTarget.classList.add("on"); e.currentTarget.setAttribute("aria-checked", "true"); } },
-      h("i"), t[0].toUpperCase() + t.slice(1))));
+  // Apple-style sliders: thick glass track, the filled part follows the thumb (--p), live preview while dragging.
+  const slider = ({ label, hint, left, right, key, apply }) => {
+    const val = h("span", { class: "glass-val" }, `${s[key]}%`);
+    const input = h("input", { type: "range", class: "apple-range", min: "0", max: "100", step: "1", value: String(s[key]), "aria-label": label });
+    const paint = (v) => { input.style.setProperty("--p", `${v}%`); val.textContent = `${v}%`; };
+    paint(s[key]);
+    input.addEventListener("input", (e) => { const v = Number(e.target.value); paint(v); apply(v); setSetting(key, v); });
+    input.addEventListener("change", (e) => setSetting(key, Number(e.target.value)));
+    return { input, paint, root: h("div", { class: "set-block" },
+      h("div", { class: "set-head" }, h("span", { class: "set-label" }, label), val),
+      h("div", { class: "glass-ctl" }, input, h("div", { class: "glass-ends" }, h("span", {}, left), h("span", {}, right))),
+      hint && h("small", { class: "muted" }, hint)) };
+  };
+  const glassCtl = slider({ label: "Glass effect", left: "Solid", right: "Clear", key: "glass", apply: applyGlass,
+    hint: "Controls how see-through every panel is — blur, transparency, rim light and shadow all move together." });
 
   const currentPair = (autofocus = true) => ({
     passkey: pinField({ label: "Enter your Passkey", name: "current-passkey", length: acctPinLen, autofocus }),
@@ -636,9 +656,11 @@ export function openSettings(ctx, onChange) {
       h("div", { class: "group-label" }, "General"),
       h("div", { class: "set-block" }, h("span", { class: "set-label" }, "Auto-lock after inactivity"), lockSeg),
       h("div", { class: "set-block" }, lockOnHideToggle, h("small", { class: "muted", style: { display: "block", marginTop: "6px" } }, "Off: the vault stays open until the auto-lock timer ends — even after a refresh. On: it locks as soon as you leave the tab.")),
-      h("div", { class: "set-block" }, h("span", { class: "set-label" }, "Theme"), themeRow),
+      h("div", { class: "group-label" }, "Appearance"),
+      glassCtl.root,
+      h("div", { class: "group-label" }, "App"),
       !isInstalled() && row("download", "Install app / Add to Home Screen", "Open KeyVEX like a normal app and keep it available offline", () => { startInstallFlow(); }),
-      row("info", "About KeyVEX", "Version 1.0 (Version 1.0.0) · Created by Abdullah Sakib", () => openAbout(ctx)),
+      row("info", "About KeyVEX", "Version 1.0.0 · Created by Abdullah Sakib", () => openAbout(ctx)),
       h("div", { class: "group-label" }, "Security"),
       row("key", "Change Passkey", "4-digit or 6-digit PIN for opening your vault", changePasskey),
       isTwoLayer && !isGoogleAccount && row("shield", "Change Account Password", "Update your Email & Password login credential", changeAccountPassword),

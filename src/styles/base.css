@@ -1,11 +1,11 @@
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; color-scheme: dark light; }
+html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; min-height: 100dvh; background: var(--ink); color: var(--text);
   font: 400 16px/1.5 var(--font-body); -webkit-font-smoothing: antialiased; overflow-x: hidden;
 }
 body.no-scroll { overflow: hidden; }
-.noscript-msg { padding: 24px; color: #fff; }
+.noscript-msg { padding: 24px; color: var(--text); }
 h1, h2, h3, p { margin: 0; }
 h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; line-height: 1.25; }
 button, input, textarea { font: inherit; color: inherit; }
@@ -17,7 +17,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .tiny { font-size: 12.5px; }
 .grow { flex: 1; min-width: 0; }
 
-:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 12px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 12px; }
 ::selection { background: rgba(255, 255, 255, 0.3); }
 
 /* ---------- background: gradient + two slow glows ---------- */

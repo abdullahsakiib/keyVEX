@@ -11,7 +11,7 @@
 const BUILD = "__KEYVEX_BUILD__";
 const CACHE = `keyvex-shell-${BUILD}`;
 const PRECACHE_URLS = __KEYVEX_PRECACHE__;
-const CORE_URLS = ["/", "/index.html", "/offline.html", "/manifest.webmanifest", "/icon.svg", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/theme-boot.js", "/manifest-ocean.webmanifest", "/manifest-sunset.webmanifest", "/manifest-violet.webmanifest", "/manifest-light.webmanifest"];
+const CORE_URLS = ["/", "/index.html", "/offline.html", "/manifest.webmanifest", "/icon.svg", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/theme-boot.js"];
 
 const SENSITIVE_QUERY_KEYS = ["oobcode", "token", "resettoken", "mode", "code", "state", "apikey"];
 
@@ -37,7 +37,7 @@ function normalizeCacheKeyUrl(urlObj) {
 
 /**
  * A Response with `redirected === true` must never be served for a navigation (browsers reject it with a network
- * error). Cloudflare redirects `/index.html` -> `/`, so every response is rebuilt without the redirect flag
+ * error). Some hosts redirect `/index.html` -> `/`, so every response is rebuilt without the redirect flag
  * before it is stored or returned.
  */
 async function cleanResponse(res) {

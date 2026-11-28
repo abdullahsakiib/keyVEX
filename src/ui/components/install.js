@@ -16,7 +16,8 @@ import { isIosDevice, isStandalone } from "./netstatus.js";
 const DISMISS_KEY = "keyvex_install_banner_dismissed_at";
 const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
 
-let deferredPrompt = null;
+// theme-boot.js may already have caught the event before this module ran
+let deferredPrompt = (typeof window !== "undefined" && window.__kvBip) || null;
 let installed = false;
 const listeners = new Set();
 
@@ -26,6 +27,7 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPrompt = e;
+    try { window.__kvBip = e; } catch { /* ignore */ }
     notify();
   });
   window.addEventListener("appinstalled", () => {
@@ -56,6 +58,7 @@ export async function promptInstall() {
   const evt = deferredPrompt;
   if (!evt) return "unavailable";
   deferredPrompt = null; // an install prompt can only be used once
+  try { window.__kvBip = null; } catch { /* ignore */ }
   try {
     await evt.prompt();
     const choice = await evt.userChoice;

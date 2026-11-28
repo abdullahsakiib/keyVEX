@@ -5,11 +5,35 @@ import "./styles/base.css";
 import "./styles/glass.css";
 import "./styles/screens.css";
 import "./styles/components.css";
+import "./styles/theme.css";
 import { startApp } from "./ui/app.js";
-import { applyTheme } from "./ui/settings.js";
+import { applyTheme, applyAppearance } from "./ui/settings.js";
 import { h } from "./ui/dom.js";
 
 applyTheme();
+applyAppearance();
+
+// Water ripple where you touch a button / card (cheap: one transformed, fading element; removed after 1.3s).
+if (typeof document !== "undefined") {
+  const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const RIPPLE = ".btn, .dock-btn, .nav-item, .chip-toggle, .cat, .icon-btn, .round, .seg button, .choice, .promo, .tile, .setting";
+  document.addEventListener("pointerdown", (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t || REDUCED || t.closest("input, textarea, select, [disabled]")) return;
+    const host = t.closest(RIPPLE);
+    if (!host) return;
+    const r = host.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const size = Math.max(Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)) * 2.1, 60);
+    const wrap = document.createElement("span");
+    wrap.className = "ripple-wrap"; wrap.setAttribute("aria-hidden", "true");
+    const dot = document.createElement("span");
+    dot.className = "ripple";
+    dot.style.cssText = `--rx:${x}px;--ry:${y}px;--rs:${size}px`;
+    wrap.append(dot); host.append(wrap);
+    setTimeout(() => wrap.remove(), 800);
+  }, { passive: true });
+}
 
 startApp();
 
